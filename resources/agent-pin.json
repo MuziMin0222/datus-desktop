@@ -2,5 +2,12 @@
   "datusAgentVersion": "0.4.9",
   "pythonVersion": "3.12",
   "uvVersion": "0.9.0",
-  "datusAgentWheel": "https://github.com/MuziMin0222/datus-agent/releases/download/v0.4.9/datus_agent-0.4.9-py3-none-any.whl"
+  "datusAgentWheel": "https://github.com/MuziMin0222/datus-agent/releases/download/v0.4.9/datus_agent-0.4.9-py3-none-any.whl",
+  "plugins": [
+    {
+      "name": "srt",
+      "version": "0.1.0",
+      "wheel": "wheels/srt_plugin-0.1.0-py3-none-any.whl"
+    }
+  ]
 }

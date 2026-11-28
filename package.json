@@ -17,6 +17,7 @@
     "test": "npm run typecheck && npm run test:unit",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,json,yml}\"",
     "fetch:uv": "node scripts/fetch-uv.mjs",
+    "fetch:plugins": "node scripts/fetch-plugins.mjs",
     "vendor:artifact": "node scripts/vendor-artifact-render.mjs",
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "dist:win": "npm run build && electron-builder --win --publish never",

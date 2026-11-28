@@ -19,10 +19,18 @@ import { prependPathDir } from './pathEnv'
 import { sanitizeProxyEnv } from './proxyEnv'
 import { devPythonPath, ensureDirs, isDev, localModeSupported, paths, resolveWorkspace, resourcePath } from './paths'
 
+interface PluginPin {
+  name: string
+  wheel: string
+  version?: string
+}
+
 interface AgentPin {
   datusAgentVersion: string
   pythonVersion: string
   datusAgentWheel?: string
+  /** 随包附带的第三方插件（目前只有 srt），装进 venv 后按 entry point 自动被发现 */
+  plugins?: PluginPin[]
 }
 
 type StatusListener = (status: SidecarStatus) => void
@@ -165,6 +173,7 @@ export class LocalBackend {
         if (
           marker.datusAgentVersion === pin.datusAgentVersion &&
           (marker.datusAgentWheel ?? '') === (pin.datusAgentWheel ?? '') &&
+          JSON.stringify(marker.plugins ?? []) === JSON.stringify(pin.plugins ?? []) &&
           installed === pin.datusAgentVersion
         ) {
           this.log(`runtime up to date: datus-agent ${installed}`)
@@ -213,6 +222,18 @@ export class LocalBackend {
       onLine: (line) => this.log(`[uv] ${line}`)
     })
 
+    for (const plugin of pin.plugins ?? []) {
+      const wheel = resourcePath(...plugin.wheel.split('/'))
+      if (!existsSync(wheel)) {
+        throw new Error(`plugin wheel not found at ${wheel}. Run \`npm run fetch:plugins\` before building the app.`)
+      }
+      this.setStatus({ state: 'installing-agent', message: `Installing plugin ${plugin.name}` })
+      await run(p.uvPath, ['pip', 'install', '--python', p.pythonPath, wheel], {
+        env: uvEnv,
+        onLine: (line) => this.log(`[uv] ${line}`)
+      })
+    }
+
     writeFileSync(p.markerFile, JSON.stringify(pin, null, 2))
     this.log(`runtime installed: datus-agent ${pin.datusAgentVersion}`)
     return p.pythonPath
@@ -242,6 +263,17 @@ export class LocalBackend {
     const filesystem = (agent.filesystem as Record<string, unknown>) || {}
     filesystem.strict = true
     agent.filesystem = filesystem
+    // 预置 srt 调度 agent：用户打开自己的配置仓库当工作空间，就能让对话直接建/跑作业流。
+    // 已经存在（用户手改过）就不覆盖。
+    const nodes = (agent.agentic_nodes as Record<string, unknown>) || {}
+    if (!nodes.srt_etl) {
+      nodes.srt_etl = {
+        node_class: 'configurable',
+        source: { plugin: 'srt', agent: 'srt_etl' },
+        runtime_config: { root: resolveWorkspace(settings) }
+      }
+    }
+    agent.agentic_nodes = nodes
     data.agent = agent
     writeFileSync(file, stringifyYaml(data, { lineWidth: 120 }), 'utf-8')
   }
