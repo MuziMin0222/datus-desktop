@@ -1,4 +1,4 @@
-# DatusDesktop v0.4.9
+# DatusDesktop v0.4.10
 
 桌面端第 5 个可用版本。这一版把 **srt-cloud 调度**做进了 App 里：装完就能在对话里建作业、跑作业、看日志。
 
@@ -6,7 +6,7 @@
 
 详细步骤看仓库里的 [安装说明-ELI5.md](https://github.com/MuziMin0222/datus-desktop/blob/main/docs/安装说明-ELI5.md)（说人话版，第一次装也能跟上）。
 
-- Apple 芯片 Mac：下载 `DatusDesktop-0.4.9-arm64.dmg`，拖进「应用程序」，右键 →「打开」放行。
+- Apple 芯片 Mac：下载 `DatusDesktop-0.4.10-arm64.dmg`，拖进「应用程序」，右键 →「打开」放行。
 - 无需另装 Python、无需 `pip install`、无需 `datus plugin enable`。
 
 ## 这一版有什么
