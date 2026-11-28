@@ -34,10 +34,10 @@
 
 ## 3. 装
 
-1. 打开发布页：<https://github.com/MuziMin0222/datus-desktop/releases>
+1. 打开发布页：<https://github.com/MuziMin0222/datus-desktop/releases/latest>
 2. 下载和你电脑匹配的文件（本版只出了 Apple 芯片的 Mac）：
-   - 苹果芯片 Mac（M1/M2/M3/M4）：`DatusDesktop-0.4.9-arm64.dmg`
-   - 想省事直接要压缩包版：`DatusDesktop-0.4.9-arm64.zip`（解压后拖进「应用程序」）
+   - 苹果芯片 Mac（M1/M2/M3/M4）：`DatusDesktop-0.4.10-arm64.dmg`
+   - 想省事直接要压缩包版：`DatusDesktop-0.4.10-arm64.zip`（解压后拖进「应用程序」）
 3. 双击 dmg，把 **DatusDesktop** 拖到左边的「应用程序」文件夹。
 4. 第一次打开：右键 App →「打开」。如果系统说「无法验证开发者，Apple 无法检查其是否包含恶意软件」，去「系统设置 → 隐私与安全性」，往下滚，点「仍要打开」。
    （还不行就在「终端」里粘这一行，然后重开：`xattr -dr com.apple.quarantine /Applications/DatusDesktop.app`）
