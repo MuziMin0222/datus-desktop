@@ -34,13 +34,39 @@
 
 ## 3. 装
 
-1. 打开发布页：<https://github.com/MuziMin0222/datus-desktop/releases/latest>
-2. 下载和你电脑匹配的文件（本版只出了 Apple 芯片的 Mac）：
-   - 苹果芯片 Mac（M1/M2/M3/M4）：`DatusDesktop-0.4.10-arm64.dmg`
-   - 想省事直接要压缩包版：`DatusDesktop-0.4.10-arm64.zip`（解压后拖进「应用程序」）
-3. 双击 dmg，把 **DatusDesktop** 拖到左边的「应用程序」文件夹。
-4. 第一次打开：右键 App →「打开」。如果系统说「无法验证开发者，Apple 无法检查其是否包含恶意软件」，去「系统设置 → 隐私与安全性」，往下滚，点「仍要打开」。
-   （还不行就在「终端」里粘这一行，然后重开：`xattr -dr com.apple.quarantine /Applications/DatusDesktop.app`）
+发布页：<https://github.com/MuziMin0222/datus-desktop/releases/latest>
+先看自己是哪种电脑，再下对应那个文件，**别的平台的装不上**。
+
+### ① 苹果电脑（M1/M2/M3/M4 芯片）
+
+1. 下 `DatusDesktop-<版本>-arm64.dmg`
+2. 双击，把 **Datus Desktop** 拖进「应用程序」
+3. 第一次打开请**右键 →「打开」**。系统说「无法验证开发者」是正常的（我们没买苹果的签名证书），去「系统设置 → 隐私与安全性」，往下滚点「仍要打开」
+4. 还不行就在「终端」粘这行再重开：`xattr -dr com.apple.quarantine "/Applications/Datus Desktop.app"`
+
+### ② 苹果电脑（Intel 芯片，2020 年及更早）
+
+下载名字里带 **x64** 的 mac 包（`.dmg` 或 `.zip`），装法同上。
+
+### ③ Windows 电脑
+
+1. 下 `Datus Desktop-<版本>-x64.exe`
+2. 双击运行。Windows 会弹「Windows 已保护你的电脑」——点「更多信息」→「仍要运行」（同样因为没买代码签名证书）
+3. 安装时可以勾「为所有用户安装」，装完桌面会有图标
+4. 首次启动会在后台下 Python 环境，**别急着关窗口**，等它进度走完
+
+> Windows 的本地模式从 v0.4.11 起才打开，是我们该版本第一次出 Windows 包，属**实验性**：如果启动时报错，把「设置 → 关于」里的日志目录里 `datus-api.log` 发给我们。急着用可以先用 Linux/Mac，或者用「远程模式」连公司已经部署好的服务。
+
+### ④ Linux 电脑（x64）
+
+两种格式，选一种：
+
+| 文件 | 怎么装 | 适合谁 |
+| --- | --- | --- |
+| `Datus Desktop-<版本>.AppImage` | 下载后 `chmod +x`，双击运行 | 不想装进系统的人 |
+| `datus-desktop_<版本>_amd64.deb` | `sudo apt install ./datus-desktop_<版本>_amd64.deb` | Debian/Ubuntu 用户 |
+
+AppImage 首次运行如果报「FUSE 不可用」，装一下 `sudo apt install libfuse2`，或者加 `--appimage-extract-and-run` 参数。
 
 ---
 
@@ -138,7 +164,104 @@
 
 ---
 
-## 附：想用命令行的人
+## 9. 在你的 AI 工作台里用它（Claude Code / Qoder / OpenCode / Cursor / Trae / DSH）
+
+桌面端是「一个盒子」，你也可以**不开盒子**，把同一套能力装进你平时写代码的 AI 工具里。
+
+要做两件事（顺序别反）：
+
+| 件东西 | 为什么 | 谁来装 |
+| --- | --- | --- |
+| **srt 命令**（执行体） | 真正跟平台说话的，唯一能写平台的东西 | 你装一次 |
+| **两个 skill**（说明书） | 告诉 AI「怎么建作业、怎么建模」 | 一条命令装进各自的目录 |
+
+### 第一步：装 srt 命令
+
+```bash
+# 内网机器：直接用安装包（3 分钟，自带 Python 与依赖，装到 /opt/srt）
+sudo ./srt-appliance-0.1.0.run
+
+# 任意机器只要 Python 3.10+：从仓库装（开发/试用用这个）
+uv tool install --editable /path/to/srt-plugin
+```
+
+装完自检（**必须能看到路径，不然 skill 会提示你**）：
+
+```bash
+srt --version              # 打印版本
+which srt                  # 有输出（Windows 用 where srt）
+srt skill status           # 看每个工具里装的是不是最新
+```
+
+### 第二步：把 skill 装进你的工具
+
+```bash
+srt skill install --for dsh       # DeepSeek Harness
+srt skill install --for claude    # Claude Code
+srt skill install --for qoder     # Qoder CLI
+srt skill install --for opencode  # OpenCode
+srt skill install --for cursor    # Cursor
+srt skill install --for trae      # Trae（只有 GUI）
+srt skill install --for zcode     # ZCode
+srt skill install --for datus     # Datus CLI
+```
+
+一次装全部也行：`for h in dsh claude qoder opencode cursor trae zcode datus; do srt skill install --for $h; done`
+
+| 工具 | skill 落在哪 | 启动时要注意 |
+| --- | --- | --- |
+| DeepSeek Harness | `~/.dsh/skills/` | 无（默认就能跑 bash） |
+| Claude Code | `~/.claude/skills/` | `claude --allowedTools "Bash(srt *)"` 否则每条命令都要你点同意 |
+| Qoder CLI | `~/.qoder/skills/` | `--permission-mode bypass_permissions`。**别用 `dont_ask`**，那个是「不问、直接拒绝」，你会看到 `This action needs approval` 一条都跑不起来 |
+| OpenCode | `~/.config/opencode/skills/` | 在工作空间放一个 `opencode.json`（见下），否则它拒绝读写工作目录外的东西 |
+| Cursor | `~/.cursor/skills/`（也可以放仓库里 `.cursor/skills/`） | GUI 里用，无 CLI 参数 |
+| Trae | `~/.trae/skills/` | 只有 GUI，没法脚本化 |
+| ZCode | `~/.zcode/skills/` | 要先 `zcode login`，否则报 `Client signing requires an API Key` |
+| Datus CLI | `~/.datus/skills/` | 装完 `datus plugin enable srt` |
+
+OpenCode 的 `opencode.json`（放在你的配置仓库根目录）：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": { "bash": "allow", "edit": "allow", "webfetch": "allow", "external_directory": "allow" }
+}
+```
+
+### 第三步：给它一张门票
+
+AI 工具第一次跑 `srt` 会发现「没有凭据」，这时候你手动做一次（**别让 AI 去翻你的 token 文件**）：
+
+```bash
+cd /path/to/你的配置仓库          # 桌面端选过的那个目录就行
+srt init --url http://<平台地址>:8082 --project-id <项目id> --exec-env-id 24 --exec-node-id 19
+srt login                        # 输账号密码，成功会打印「已绑定项目 xxxx」
+srt context                      # 看到「项目 / 数据源」就算通了
+```
+
+之后回到你的 AI 工具里说：「用 srt 帮我看看平台上有哪些作业流」，它就会动起来。
+
+### 桌面端 vs 这些工具，差在哪
+
+| | 桌面端 | Claude Code / Qoder / OpenCode… |
+| --- | --- | --- |
+| 需要装 srt 命令 | 不用（内置） | 要 |
+| 凭据 | App 里配一次 | `srt init` + `srt login` |
+| 动平台前的确认 | 对话里问一句 | 命令必须带 `--confirm`，不带直接退出码 2（**更硬**） |
+| 还能干别的吗 | 只会数仓与平台 | 顺便能改代码、跑测试、提 PR |
+| 模型用谁 | 你在设置里配 | 各工具自己的账号 |
+
+**建议**：日常建作业、问数用桌面端（省事）；写代码、批量改配置、接 CI 用这些 CLI 工具（能自动化，闸门更硬）。
+
+### 会踩的三个坑
+
+1. **skill 装了旧版**：改了 skill 之后要重装，`srt skill status` 里显示 `stale` 就说明是旧的，再跑一次 `srt skill install --for <harness>`。
+2. **OpenCode 的 shell 是 zsh**：让它写脚本时别用 `status` 当变量名（zsh 里 `status` 是只读的），会报 `status: read-only variable`。
+3. **别让它抠 token**：`srt whoami` 报没有凭据时，正常做法是你自己 `srt login`；如果 AI 想去翻 `$SRT_HOME/token.json`，打断它。
+
+---
+
+## 10. 附：想用命令行的人
 
 桌面端只是「对讲机」。平台侧的一切也能纯命令行做（适合塞进 CI 或者脚本里）：
 

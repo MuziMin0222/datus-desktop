@@ -1,4 +1,4 @@
-# DatusDesktop v0.4.11
+# Datus Desktop v0.4.11
 
 桌面端第 5 个可用版本。这一版把 **srt-cloud 调度**做进了 App 里：装完就能在对话里建作业、跑作业、看日志。
 
@@ -24,7 +24,8 @@
 
 ## 已知限制
 
-- 只出了 macOS arm64 产物。Intel Mac / Windows / Linux 需要各自机器上跑 `npm run dist:mac` / `dist:win` / `dist:linux`。
+- **Windows 本地模式是本次首次放开**（`localModeSupported` 之前对 win32 直接返回 false），属实验性：启动、建作业都未在真机 Windows 上完整跑过；出问题请把 `%APPDATA%/Datus Desktop/logs/datus-api.log` 带上。
+- macOS 只出了 Apple 芯片（arm64）。Intel Mac 需要 `--x64` 另出产物。
 - App 未做 Apple 公证（`notarize: false`），首次打开需要手动放行。
 - 对话里删作业流是**直接删、不可恢复**（作业流会连带删掉里面的作业）。删之前先让它 `get_job` 报一遍编号。
 - SQL 作业要显式给数据源（`conn_id` 或 `datasource_id`），桌面端暂时没有数据源下拉。
