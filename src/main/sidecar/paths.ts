@@ -82,8 +82,9 @@ export function devPythonPath(): string | undefined {
 
 export function localModeSupported(): boolean {
   if (isDev) return Boolean(devPythonPath())
-  if (process.platform === 'win32') return false
-  return process.platform === 'darwin' || process.platform === 'linux'
+  // Windows 的路径分支（Scripts/python.exe、uv.exe、win32-x64）都在，只是之前没实测过；
+  // 从 v0.4.11 起放开，CI 会在真实 Windows runner 上构建。
+  return process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
 }
 
 export function resolveWorkspace(settings: DesktopSettings): string {
