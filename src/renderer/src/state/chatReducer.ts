@@ -16,6 +16,7 @@ export interface ChatState {
   streaming: boolean
   usage: SSEUsageData | null
   error: string | null
+  executionContext: Record<string, string> | null
   lastEventId: number | null
 }
 
@@ -26,6 +27,7 @@ export const initialChatState: ChatState = {
   streaming: false,
   usage: null,
   error: null,
+  executionContext: null,
   lastEventId: null
 }
 
@@ -44,7 +46,8 @@ export function messageFromPayload(payload: SSEMessagePayload): ChatMessage {
     role: payload.role,
     depth: payload.depth ?? 0,
     parentActionId: payload.parent_action_id ?? null,
-    blocks: (payload.content || []).map((item) => ({ kind: item.type, payload: item.payload || {} }))
+    blocks: (payload.content || []).map((item) => ({ kind: item.type, payload: item.payload || {} })),
+    atContext: payload.at_context ?? null
   }
 }
 
@@ -109,7 +112,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const lastEventId = frame.id !== undefined ? frame.id : state.lastEventId
       if (frame.event === 'session') {
         const data = frame.data as SSESessionData
-        return { ...state, sessionId: data.session_id, runId: data.run_id ?? null, lastEventId }
+        return {
+          ...state,
+          sessionId: data.session_id,
+          runId: data.run_id ?? null,
+          executionContext: data.execution_context ?? null,
+          lastEventId
+        }
       }
       if (frame.event === 'message') {
         const data = frame.data as SSEMessageData

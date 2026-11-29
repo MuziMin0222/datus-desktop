@@ -5,6 +5,13 @@ export interface IMessageContent {
   payload: Record<string, unknown>
 }
 
+export interface AtContextData {
+  table_paths?: string[]
+  metric_paths?: string[]
+  sql_paths?: string[]
+  knowledge_paths?: string[]
+}
+
 export interface SSEMessagePayload {
   message_id: string
   role: 'user' | 'assistant' | 'tool' | 'system' | string
@@ -12,6 +19,7 @@ export interface SSEMessagePayload {
   depth?: number
   parent_action_id?: string | null
   timestamp?: string
+  at_context?: AtContextData | null
 }
 
 export interface SSEMessageData {
@@ -71,6 +79,8 @@ export interface StreamChatInput {
   catalog?: string
   database?: string
   db_schema?: string
+  table_paths?: string[]
+  plan_mode?: boolean
   max_turns?: number
   stream_response?: boolean
 }
@@ -148,10 +158,17 @@ export interface AgentListItem {
   description?: string
 }
 
+export interface ModelInfo {
+  provider: string
+  id: string
+  model?: string
+  name?: string
+}
+
 export interface ModelsResponse {
+  models: ModelInfo[]
   current_model?: string
-  models?: Record<string, unknown>
-  providers?: Record<string, unknown>
+  providers?: string[]
 }
 
 export interface MessageBlock {
@@ -165,4 +182,5 @@ export interface ChatMessage {
   depth: number
   parentActionId: string | null
   blocks: MessageBlock[]
+  atContext?: AtContextData | null
 }

@@ -42,7 +42,8 @@ TypeScript 构建。你可以直接在桌面窗口里问数、生成并校验 SQ
 
 - **对话**：流式 Markdown、思考过程、工具调用卡片、交互确认、停止/纠偏、Token 用量。
 - **自动子 Agent**：默认由 Chat 根据自然语言自动分派到 Gen SQL、Ask Metrics、Semantic Modeling、Visual Report、Visual Dashboard、Gen Table、Gen Job；新会话可用 `/sql`、`/metrics` 等命令固定 Agent。
-- **会话**：统一展示各 Agent 的历史，支持恢复与删除。
+- **输入框**：`@` 跨数据源多选表、权限档位、规划模式，以及全局模型切换。
+- **会话**：统一展示各 Agent 的历史，支持恢复与删除；消息中保留引用表的 chips。
 - **设置**：模型、数据源、权限档位、工作区、连接、日志。
 - **产物预览**：通过 `datus-artifact://` 协议与内置的 `@datus/web-artifact-render` 预览报表和看板。
 - **自动更新**：基于 `electron-updater`，设置页提供更新检查与安装入口。

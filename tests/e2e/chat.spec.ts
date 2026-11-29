@@ -111,10 +111,17 @@ const CHAT_FRAMES: SSESpec[] = [
   { id: 7, event: 'end', data: { session_id: 'e2e-session' } }
 ]
 
-function framesForSession(sessionId: string): SSESpec[] {
+function framesForSession(sessionId: string, datasource = 'demo'): SSESpec[] {
   return CHAT_FRAMES.map((frame) =>
     frame.event === 'session'
-      ? { ...frame, data: { ...(frame.data as Record<string, unknown>), session_id: sessionId } }
+      ? {
+          ...frame,
+          data: {
+            ...(frame.data as Record<string, unknown>),
+            session_id: sessionId,
+            execution_context: { datasource }
+          }
+        }
       : frame
   )
 }
@@ -127,6 +134,8 @@ let modelUpdates: ModelUpdate[] = []
 let datasourceUpdates: DatasourceUpdate[] = []
 let chatRequests: Record<string, unknown>[] = []
 let sessionFixtures: ChatSessionFixture[] = []
+let activeModelUpdates: { model: string }[] = []
+let currentModel = 'custom/mock_model'
 let historyStatus = 200
 let failedConfigUpdate: 'models' | 'datasources' | null = null
 let agentConfig: AgentConfigFixture = {
@@ -171,6 +180,74 @@ test.beforeAll(async () => {
     }
     if (url.pathname === '/api/v1/config/agent') {
       json(response, { success: true, data: agentConfig })
+      return
+    }
+    if (url.pathname === '/api/v1/models') {
+      json(response, {
+        success: true,
+        data: {
+          models: [
+            { provider: 'custom', id: 'mock_model', model: 'mock-model', name: 'mock_model' },
+            { provider: 'openai', id: 'gpt-4.1', name: 'GPT-4.1' },
+            { provider: 'deepseek', id: 'deepseek-chat', name: 'DeepSeek Chat' }
+          ],
+          providers: ['custom', 'openai', 'deepseek'],
+          current_model: currentModel
+        }
+      })
+      return
+    }
+    if (request.method === 'PUT' && url.pathname === '/api/v1/config/active-model') {
+      let body = ''
+      request.setEncoding('utf8')
+      request.on('data', (chunk: string) => {
+        body += chunk
+      })
+      request.on('end', () => {
+        const update = JSON.parse(body) as { model: string }
+        activeModelUpdates.push(update)
+        currentModel = update.model
+        json(response, { success: true, data: { model: update.model } })
+      })
+      return
+    }
+    if (request.method === 'GET' && url.pathname === '/api/v1/config/datasources') {
+      json(response, {
+        success: true,
+        data: {
+          current_datasource: agentConfig.current_datasource,
+          datasources: [
+            { name: 'demo', type: 'sqlite', is_current: agentConfig.current_datasource === 'demo' },
+            { name: 'analytics', type: 'duckdb', is_current: agentConfig.current_datasource === 'analytics' }
+          ]
+        }
+      })
+      return
+    }
+    if (url.pathname === '/api/v1/catalog/list') {
+      const datasource = url.searchParams.get('datasource_id')
+      const objects =
+        datasource === 'analytics'
+          ? [
+              { name: 'frmp', kind: 'table' },
+              { name: 'metric_values', kind: 'table' },
+              { name: 'metric_trend', kind: 'view' }
+            ]
+          : datasource === 'demo'
+            ? [
+                { name: 'schools', kind: 'table' },
+                { name: 'satscores', kind: 'table' },
+                { name: 'school_summary', kind: 'view' }
+              ]
+            : []
+      json(response, {
+        success: true,
+        data: {
+          databases: [{ name: datasource ?? '', uri: '', type: 'sqlite', current: true, objects }],
+          total_count: objects.length,
+          current_datasource: datasource
+        }
+      })
       return
     }
     if (request.method === 'PUT' && url.pathname === '/api/v1/config/models') {
@@ -230,7 +307,8 @@ test.beforeAll(async () => {
         const update = JSON.parse(body) as Record<string, unknown>
         chatRequests.push(update)
         const agent = typeof update.subagent_id === 'string' ? update.subagent_id : 'chat'
-        sse(response, framesForSession(`${agent}_session_e2e`))
+        const datasource = typeof update.datasource === 'string' ? update.datasource : 'demo'
+        sse(response, framesForSession(`${agent}_session_e2e`, datasource))
       })
       return
     }
@@ -287,6 +365,8 @@ test.beforeEach(() => {
   datasourceUpdates = []
   chatRequests = []
   sessionFixtures = []
+  activeModelUpdates = []
+  currentModel = 'custom/mock_model'
   historyStatus = 200
   failedConfigUpdate = null
   agentConfig = {
@@ -385,6 +465,26 @@ test('lists every agent session and keeps an existing session agent', async () =
   await expect(page.getByTestId('agent-mode')).toHaveText('Gen SQL')
 })
 
+test('shows a retryable message when chat history is temporarily unavailable', async () => {
+  historyStatus = 503
+  sessionFixtures = [
+    {
+      session_id: 'gen_sql_session_archived',
+      user_query: 'Archived SQL request',
+      created_at: '2026-11-25T00:00:00Z',
+      last_updated: '2026-11-25T00:00:00Z',
+      total_turns: 2,
+      token_count: 20
+    }
+  ]
+
+  await page.getByRole('button', { name: '+ New chat' }).click()
+  await expect(page.getByText('Archived SQL request')).toBeVisible()
+  await page.getByText('Archived SQL request').click()
+
+  await expect(page.getByRole('alert')).toHaveText('Chat history is temporarily unavailable. Please retry.')
+})
+
 test('rejects switching agents inside an existing session', async () => {
   const composer = page.getByPlaceholder(/Ask about your data/)
   await composer.fill('How many schools are there?')
@@ -397,6 +497,80 @@ test('rejects switching agents inside an existing session', async () => {
 
   await expect(page.getByText('Start a new chat to switch agents; this session uses Chat.')).toBeVisible()
   expect(chatRequests.length).toBe(requestCount)
+})
+
+test('composer controls send permission and plan mode with the turn', async () => {
+  const composer = page.getByPlaceholder(/Ask about your data/)
+  await page.getByRole('button', { name: 'Mode: auto' }).click()
+  const planSwitch = page.getByRole('switch', { name: 'Plan mode' })
+  await planSwitch.click()
+  await expect(planSwitch).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: 'dangerous' }).click()
+  await expect(page.getByRole('button', { name: 'Mode: dangerous, plan mode' })).toBeVisible()
+
+  await composer.fill('Plan this change')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Hello from the mock agent.')).toBeVisible()
+
+  expect(chatRequests.at(-1)).toMatchObject({
+    message: 'Plan this change',
+    permission_mode: 'dangerous',
+    plan_mode: true
+  })
+
+  await page.getByRole('button', { name: /Mode: dangerous/ }).click()
+  await page.getByRole('radio', { name: 'auto' }).click()
+})
+
+test('composer model selection persists the global active model', async () => {
+  await page.getByLabel('Model').selectOption('openai/gpt-4.1')
+  await expect.poll(() => activeModelUpdates.at(-1)).toEqual({ model: 'openai/gpt-4.1' })
+  await expect(page.getByLabel('Model')).toHaveValue('openai/gpt-4.1')
+
+  await page.getByLabel('Model').selectOption('custom/mock_model')
+  await expect.poll(() => activeModelUpdates.at(-1)).toEqual({ model: 'custom/mock_model' })
+})
+
+test('composer loads tables and views from all datasources and pins the selected source', async () => {
+  await page.getByRole('button', { name: 'Add table context' }).click()
+  const picker = page.getByRole('dialog', { name: 'Table context' })
+  await expect(picker).toBeVisible()
+  await picker.getByPlaceholder('Search tables…').fill('s')
+  await expect(picker.getByRole('checkbox', { name: /school_summary/i })).toBeVisible()
+  await picker.getByRole('checkbox', { name: /schools/i }).check()
+  await picker.getByRole('checkbox', { name: /satscores/i }).check()
+  await picker.getByRole('checkbox', { name: /frmp/i }).click()
+
+  await expect(picker.getByText('Select tables from one datasource per message.')).toBeVisible()
+  await expect(page.getByLabel('Remove schools')).toBeVisible()
+  await expect(page.getByLabel('Remove satscores')).toBeVisible()
+  await page.getByRole('button', { name: 'Close table picker' }).click()
+
+  await page.getByPlaceholder(/Ask about your data/).fill('Compare these tables')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Hello from the mock agent.')).toBeVisible()
+
+  expect(chatRequests.at(-1)).toMatchObject({
+    message: 'Compare these tables',
+    datasource: 'demo',
+    table_paths: ['demo.schools', 'demo.satscores']
+  })
+  await expect(page.getByText('datasource: demo', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Add table context' }).click()
+  await picker.getByPlaceholder('Search tables…').fill('frmp')
+  await picker.getByRole('checkbox', { name: /frmp/i }).check()
+  await page.getByRole('button', { name: 'Close table picker' }).click()
+  await page.getByPlaceholder(/Ask about your data/).fill('Use analytics')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Hello from the mock agent.')).toBeVisible()
+
+  expect(chatRequests.at(-1)).toMatchObject({
+    message: 'Use analytics',
+    datasource: 'analytics',
+    table_paths: ['analytics.frmp']
+  })
+  await expect(page.getByText('datasource: analytics', { exact: true })).toBeVisible()
 })
 
 test('model selection reports the active choice and switches targets', async () => {
@@ -480,7 +654,7 @@ test('edits a configured datasource and preserves unmanaged fields', async () =>
   await expect(page.getByPlaceholder('password')).toHaveValue('old-pass')
 
   await page.getByPlaceholder('host').fill('new-host')
-  await page.getByPlaceholder('port').fill('6543')
+  await page.getByPlaceholder('port', { exact: true }).fill('6543')
   await page.getByPlaceholder('database').fill('new-db')
   await page.getByPlaceholder('password').fill('new-pass')
   await page.getByRole('button', { name: 'Save changes', exact: true }).click()

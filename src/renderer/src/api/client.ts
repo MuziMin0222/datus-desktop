@@ -53,8 +53,8 @@ async function request<T>(baseUrl: string, path: string, init: RequestInit = {})
   return envelope.data as T
 }
 
-export function apiGet<T>(baseUrl: string, path: string): Promise<T> {
-  return request<T>(baseUrl, path)
+export function apiGet<T>(baseUrl: string, path: string, init: RequestInit = {}): Promise<T> {
+  return request<T>(baseUrl, path, init)
 }
 
 export function apiPost<T>(baseUrl: string, path: string, body: unknown): Promise<T> {

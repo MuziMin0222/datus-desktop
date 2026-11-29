@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 
-import type { ChatSessionItem, ChatSessionList, SSEMessagePayload } from '@shared/chat'
+import type { ChatSessionItem, ChatSessionList, ModelsResponse, SSEMessagePayload } from '@shared/chat'
 import type { BootstrapSnapshot, PermissionProfile } from '@shared/ipc'
-import { ApiError, apiGet, apiPost } from '../api/client'
+import { ApiError, apiGet, apiPost, apiPut } from '../api/client'
 import { decodeFrame, resumeChat, streamChat, type DecodedFrame } from '../api/sse'
 import { SLASH_COMMANDS, agentFromSessionId, chatAgent, parseSlashCommand } from '../chatAgents'
+import { loadTableContexts, type TableContext } from '../contextTables'
 import { chatReducer, collectToolResults, initialChatState, messagesFromHistory } from '../state/chatReducer'
 import { Composer } from './Composer'
 import { MessageItem } from './MessageItem'
 import { SettingsPanel } from './SettingsPanel'
-
-const PROFILES: PermissionProfile[] = ['normal', 'auto', 'dangerous']
 
 interface Props {
   snapshot: BootstrapSnapshot
@@ -31,6 +30,13 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
   const [sessions, setSessions] = useState<ChatSessionItem[]>([])
   const [sessionAgent, setSessionAgent] = useState('chat')
   const [profile, setProfile] = useState<PermissionProfile>(snapshot.settings.permissionProfile)
+  const [planMode, setPlanMode] = useState(false)
+  const [modelCatalog, setModelCatalog] = useState<ModelsResponse>({ models: [] })
+  const [selectedTables, setSelectedTables] = useState<TableContext[]>([])
+  const [tableOptions, setTableOptions] = useState<TableContext[]>([])
+  const [tableErrors, setTableErrors] = useState<string[]>([])
+  const [tablesLoaded, setTablesLoaded] = useState(false)
+  const [tablesLoading, setTablesLoading] = useState(false)
   const [answered, setAnswered] = useState<Set<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
 
@@ -43,9 +49,36 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
     }
   }, [baseUrl])
 
+  const loadModels = useCallback(async () => {
+    try {
+      setModelCatalog(await apiGet<ModelsResponse>(baseUrl, '/api/v1/models'))
+    } catch {
+      setModelCatalog({ models: [] })
+    }
+  }, [baseUrl])
+
+  const loadTables = useCallback(async () => {
+    if (tablesLoaded || tablesLoading) return
+    setTablesLoading(true)
+    try {
+      const result = await loadTableContexts(baseUrl)
+      setTableOptions(result.tables)
+      setTableErrors(result.errors)
+      setTablesLoaded(result.errors.length === 0)
+    } catch (cause) {
+      setTableErrors([cause instanceof Error ? cause.message : String(cause)])
+    } finally {
+      setTablesLoading(false)
+    }
+  }, [baseUrl, tablesLoaded, tablesLoading])
+
   useEffect(() => {
     void loadSessions()
   }, [loadSessions])
+
+  useEffect(() => {
+    void loadModels()
+  }, [loadModels])
 
   useEffect(() => {
     if (state.sessionId) setSessionAgent(agentFromSessionId(state.sessionId))
@@ -94,6 +127,8 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
     handledProxy.current.clear()
     dispatch({ type: 'reset' })
     setAnswered(new Set())
+    setSelectedTables([])
+    setPlanMode(false)
     setSessionAgent('chat')
     void loadSessions()
   }
@@ -102,6 +137,8 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
     abortRef.current?.abort()
     handledProxy.current.clear()
     setAnswered(new Set())
+    setSelectedTables([])
+    setPlanMode(false)
     setSessionAgent(agentFromSessionId(session.session_id))
     try {
       const data = await apiGet<{ messages: SSEMessagePayload[] }>(
@@ -178,6 +215,9 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
 
     const agent = parsed.agentId ?? sessionAgent
     if (!stateRef.current.sessionId && parsed.agentId) setSessionAgent(parsed.agentId)
+    const tablePaths = selectedTables.map((table) => table.path)
+    const datasource = selectedTables[0]?.datasource
+    const atContext = tablePaths.length ? { table_paths: tablePaths } : null
 
     dispatch({ type: 'send' })
     dispatch({
@@ -187,15 +227,20 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
         role: 'user',
         depth: 0,
         parentActionId: null,
-        blocks: [{ kind: 'markdown', payload: { content: parsed.message } }]
+        blocks: [{ kind: 'markdown', payload: { content: parsed.message } }],
+        atContext
       }
     })
+    setSelectedTables([])
     void runStream({
       message: parsed.message,
       session_id: stateRef.current.sessionId ?? undefined,
       source,
       subagent_id: agent === 'chat' ? undefined : agent,
       permission_mode: profile,
+      datasource,
+      table_paths: tablePaths.length ? tablePaths : undefined,
+      plan_mode: agent === 'chat' ? planMode : undefined,
       stream_response: true
     })
   }
@@ -237,6 +282,15 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
         run_id: runId,
         permission_mode: next
       }).catch(() => undefined)
+    }
+  }
+
+  async function changeModel(model: string): Promise<void> {
+    try {
+      await apiPut(baseUrl, '/api/v1/config/active-model', { model })
+      await loadModels()
+    } catch (cause) {
+      dispatch({ type: 'fail', message: cause instanceof Error ? cause.message : String(cause) })
     }
   }
 
@@ -325,19 +379,15 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
           <span className="text-[11px] text-[var(--muted)]">
             {sessionAgent === 'chat' ? 'natural-language routing' : 'fixed for this chat'}
           </span>
-          <select
-            className="input ml-auto w-36"
-            value={profile}
-            onChange={(event) => void changeProfile(event.target.value as PermissionProfile)}
-          >
-            {PROFILES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          <div className="text-xs text-[var(--muted)]">
-            {state.streaming ? 'streaming…' : state.sessionId ? `session ${state.sessionId.slice(0, 8)}` : 'new chat'}
+          <div className="ml-auto flex items-center gap-3 text-xs text-[var(--muted)]">
+            {state.executionContext?.datasource && (
+              <span className="rounded-md border border-[var(--border)] px-2 py-1">
+                datasource: {state.executionContext.datasource}
+              </span>
+            )}
+            <span>
+              {state.streaming ? 'streaming…' : state.sessionId ? `session ${state.sessionId.slice(0, 8)}` : 'new chat'}
+            </span>
           </div>
         </header>
 
@@ -376,6 +426,19 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
             onInsert={(text) => void insert(text)}
             onStop={() => void stop()}
             commands={state.sessionId ? [] : SLASH_COMMANDS}
+            profile={profile}
+            onProfileChange={(next) => void changeProfile(next)}
+            planMode={planMode}
+            onPlanModeChange={setPlanMode}
+            models={modelCatalog.models}
+            currentModel={modelCatalog.current_model}
+            onModelChange={(model) => void changeModel(model)}
+            tables={selectedTables}
+            onTablesChange={setSelectedTables}
+            tableOptions={tableOptions}
+            tablesLoading={tablesLoading}
+            tableErrors={tableErrors}
+            onLoadTables={() => void loadTables()}
           />
           {state.usage && (
             <div className="mt-1 px-1 text-[11px] text-[var(--muted)]">
@@ -389,7 +452,14 @@ export function ChatView({ snapshot, onRefresh, onReconfigure }: Props) {
       {showSettings && (
         <SettingsPanel
           snapshot={snapshot}
-          onClose={() => setShowSettings(false)}
+          onClose={() => {
+            setShowSettings(false)
+            setSelectedTables([])
+            setTableOptions([])
+            setTableErrors([])
+            setTablesLoaded(false)
+            void loadModels()
+          }}
           onReconfigure={() => {
             setShowSettings(false)
             onReconfigure()

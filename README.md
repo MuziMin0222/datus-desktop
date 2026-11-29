@@ -45,7 +45,8 @@ and `X-Datus-User-Id` header for the configured backend origin only. Tokens live
 
 - **Chat**: streaming markdown, thinking blocks, tool-call cards, interactive confirmations, stop/steer, token usage.
 - **Automatic sub-agents**: Chat routes natural-language requests to Gen SQL, Ask Metrics, Semantic Modeling, Visual Report, Visual Dashboard, Gen Table, or Gen Job; pin one in a new chat with commands such as `/sql` and `/metrics`.
-- **Sessions**: history across all agents, restore, delete.
+- **Composer controls**: multi-source `@` table references, permission profile, plan mode, and global model selection.
+- **Sessions**: history across all agents, restore, delete, with table-reference chips retained in user messages.
 - **Settings**: model providers, datasources, permission profiles, workspace, connection, logs.
 - **Artifacts**: in-app report and dashboard preview through the `datus-artifact://` protocol and the vendored
   `@datus/web-artifact-render` bundle.

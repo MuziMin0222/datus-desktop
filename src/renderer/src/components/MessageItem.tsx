@@ -15,6 +15,11 @@ interface Props {
   baseUrl: string
 }
 
+function tableLabel(path: string): string {
+  const segment = path.split('.').pop() ?? path
+  return segment.replace(/^"|"$/g, '')
+}
+
 export function MessageItem({ message, toolResults, answered, onInteraction, baseUrl }: Props) {
   const isUser = message.role === 'user'
   const indent = Math.min(message.depth, 3) * 16
@@ -23,6 +28,18 @@ export function MessageItem({ message, toolResults, answered, onInteraction, bas
       <div className="mb-1 text-[11px] uppercase tracking-wide text-[var(--muted)]">
         {isUser ? 'You' : message.depth > 0 ? `Sub-agent · ${message.role}` : 'Agent'}
       </div>
+      {isUser && Boolean(message.atContext?.table_paths?.length) && (
+        <div className="mb-1 flex flex-wrap gap-1">
+          {message.atContext?.table_paths?.map((path) => (
+            <span
+              key={path}
+              className="rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]"
+            >
+              {tableLabel(path)}
+            </span>
+          ))}
+        </div>
+      )}
       <div className={isUser ? 'panel px-3 py-2' : 'space-y-2'}>
         {message.blocks.map((block, index) => {
           const payload = block.payload
