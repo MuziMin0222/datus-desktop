@@ -2,7 +2,7 @@
 // Downloads the pinned uv binary for the current build host.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -43,6 +43,20 @@ async function download(url) {
   return Buffer.from(await response.arrayBuffer())
 }
 
+/** 在解压目录里递归找二进制（zip 的内层结构不是我们能假定的）。 */
+function findBinary(dir, name) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      const hit = findBinary(full, name)
+      if (hit) return hit
+    } else if (entry.name === name) {
+      return full
+    }
+  }
+  return undefined
+}
+
 const archive = await download(`${baseUrl}/${archiveName}`)
 const checksum = (await download(`${baseUrl}/${archiveName}.sha256`)).toString('utf-8').trim().split(/\s+/)[0]
 const actual = createHash('sha256').update(archive).digest('hex')
@@ -57,8 +71,11 @@ try {
   const { writeFileSync } = await import('node:fs')
   writeFileSync(archivePath, archive)
   execFileSync('tar', ['-xf', archivePath, '-C', workDir], { stdio: 'inherit' })
-  const extracted = join(workDir, `uv-${triple}`, binaryName)
-  if (!existsSync(extracted)) throw new Error(`Extracted binary missing: ${extracted}`)
+  // 不同平台的 release 压缩包内层目录名不总等于 uv-<triple>（Windows 的 zip 尤其如此），
+  // 找不到就递归翻一遍。
+  const expected = join(workDir, `uv-${triple}`, binaryName)
+  const extracted = existsSync(expected) ? expected : findBinary(workDir, binaryName)
+  if (!extracted) throw new Error(`解压后在 ${workDir} 里找不到 ${binaryName}`)
   mkdirSync(outputDir, { recursive: true })
   copyFileSync(extracted, outputBinary)
   if (process.platform !== 'win32') chmodSync(outputBinary, 0o755)
