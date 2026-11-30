@@ -10,11 +10,13 @@ import {
   type WriteStream
 } from 'node:fs'
 import { createServer } from 'node:net'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import type { DesktopSettings, SidecarStatus } from '@shared/ipc'
 import { run, runCapture } from './exec'
+import { ensurePath, installSkills, installSrtShim } from './integrations'
 import { prependPathDir } from './pathEnv'
 import { sanitizeProxyEnv } from './proxyEnv'
 import { needsReinstall, type AgentPinOffline } from './payload'
@@ -28,7 +30,8 @@ import {
   payloadDir,
   payloadTriple,
   resolveWorkspace,
-  resourcePath
+  resourcePath,
+  shimBinDir
 } from './paths'
 
 interface PluginPin {
@@ -117,6 +120,8 @@ export class LocalBackend {
       const workspace = resolveWorkspace(settings)
       if (!existsSync(workspace)) mkdirSync(workspace, { recursive: true })
       const python = isDev ? this.resolveDevPython() : await this.ensureRuntime(settings)
+      // srt 命令与 skill 的落地不阻塞启动：失败了用户仍能用桌面端聊天
+      if (!isDev) await this.installIntegrations(python)
       const port = await findFreePort()
       this.baseUrl = `http://127.0.0.1:${port}`
       this.token = randomBytes(24).toString('hex')
@@ -179,6 +184,19 @@ export class LocalBackend {
       throw new Error(`Invalid agent pin file: ${file}`)
     }
     return raw
+  }
+
+  /** 把 srt 命令与三个 skill 落到用户环境里；任何一步失败都只记日志。 */
+  private async installIntegrations(python: string): Promise<void> {
+    try {
+      this.log('installing srt shim and skills')
+      installSrtShim(python, shimBinDir(), (line) => this.log(line))
+      await ensurePath(shimBinDir(), (line) => this.log(line))
+      await installSkills(python, homedir(), (line) => this.log(line))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.log(`集成步骤失败（不影响本地后端）：${message}`)
+    }
   }
 
   private async ensureRuntime(settings: DesktopSettings): Promise<string> {
