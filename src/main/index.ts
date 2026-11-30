@@ -6,7 +6,7 @@ import { BackendController, normalizeBaseUrl } from './controller'
 import { registerArtifactProtocol, registerArtifactScheme } from './artifacts/artifactProtocol'
 import { installAuthHeaderInjection, installInsecureTlsPolicy, installNavigationPolicy } from './security'
 import { getSettings, setPermissionProfile, updateSettings } from './settings'
-import { localModeSupported, resolveWorkspace } from './sidecar/paths'
+import { localModeSupported, paths, resolveWorkspace } from './sidecar/paths'
 import { ProxyToolExecutor } from './tools/proxyExecutor'
 import { checkForUpdates, getUpdateStatus, initAutoUpdater, onUpdateStatus, quitAndInstall } from './updates'
 
@@ -98,6 +98,19 @@ function registerIpc(): void {
   ipcMain.handle(IPC.installUpdate, () => quitAndInstall())
 
   ipcMain.handle(IPC.readLogs, () => controller.local.readLogs())
+
+  ipcMain.handle(IPC.webEntryStatus, () => controller.web.status())
+
+  ipcMain.handle(IPC.startWebEntry, async () => {
+    if (controller.settings.mode !== 'local') {
+      throw new Error('浏览器入口只在本地模式下可用；远程模式请直接用服务端地址')
+    }
+    const python = controller.local.getPythonPath()
+    if (!python) throw new Error('本地后端还没启动完成，先等它变绿再开浏览器入口')
+    return controller.web.start(python, paths().configPath, resolveWorkspace(controller.settings))
+  })
+
+  ipcMain.handle(IPC.stopWebEntry, () => controller.web.stop())
 }
 
 app.whenReady().then(() => {

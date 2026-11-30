@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import type { BootstrapSnapshot, PermissionProfile, UpdateStatus } from '@shared/ipc'
+import type { BootstrapSnapshot, PermissionProfile, UpdateStatus, WebEntryStatus } from '@shared/ipc'
 import { apiGet, apiPost, apiPut } from '../api/client'
 
 interface Props {
@@ -80,6 +80,8 @@ export function SettingsPanel({ snapshot, onClose, onReconfigure, onRefresh }: P
   const [dsPassword, setDsPassword] = useState('')
   const [dsDatabase, setDsDatabase] = useState('')
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
+  const [webEntry, setWebEntry] = useState<WebEntryStatus>({ running: false, port: null, url: null })
+  const [webBusy, setWebBusy] = useState(false)
 
   const loadAgentConfig = useCallback(async () => {
     const data = await apiGet<AgentConfigSummary>(baseUrl, '/api/v1/config/agent')
@@ -90,6 +92,25 @@ export function SettingsPanel({ snapshot, onClose, onReconfigure, onRefresh }: P
     void window.datus.getUpdateStatus().then(setUpdate)
     return window.datus.onUpdateStatus(setUpdate)
   }, [])
+
+  useEffect(() => {
+    void window.datus.getWebEntryStatus().then(setWebEntry)
+  }, [])
+
+  async function toggleWebEntry(): Promise<void> {
+    setWebBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const next = webEntry.running ? await window.datus.stopWebEntry() : await window.datus.startWebEntry()
+      setWebEntry(next)
+      setMessage(next.running ? `Browser entry: ${next.url}` : 'Browser entry stopped')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setWebBusy(false)
+    }
+  }
 
   useEffect(() => {
     void loadAgentConfig().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
@@ -389,6 +410,24 @@ export function SettingsPanel({ snapshot, onClose, onReconfigure, onRefresh }: P
                   <button className="btn" onClick={onReconfigure}>
                     Change connection
                   </button>
+                </div>
+                <div className="mt-4 rounded-lg border border-[var(--border)] p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold">Browser entry</div>
+                      <p className="mt-1 text-[11px] text-[var(--muted)]">
+                        {webEntry.running
+                          ? '用浏览器（含局域网里的 Windows 机器）打开同一个 agent。'
+                          : '关着的时候只有本机可用；打开后同网段的机器也能访问。'}
+                      </p>
+                    </div>
+                    <button className="btn" disabled={webBusy} onClick={() => void toggleWebEntry()}>
+                      {webBusy ? '...' : webEntry.running ? 'Stop' : 'Start'}
+                    </button>
+                  </div>
+                  {webEntry.running && webEntry.url && (
+                    <div className="mt-2 break-all text-[11px] text-[var(--muted)]">{webEntry.url}</div>
+                  )}
                 </div>
                 {logs !== null && (
                   <pre className="mt-3 max-h-64 overflow-auto rounded-lg border border-[var(--border)] bg-black/40 p-3 text-[11px] text-[var(--muted)]">

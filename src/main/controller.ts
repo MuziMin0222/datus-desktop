@@ -11,6 +11,7 @@ import type {
 } from '@shared/ipc'
 import { getRemoteToken, hasRemoteToken, updateSettings } from './settings'
 import { LocalBackend } from './sidecar/localBackend'
+import { WebEntry } from './sidecar/webEntry'
 import { localModeSupported } from './sidecar/paths'
 
 export function normalizeBaseUrl(raw: string): string {
@@ -26,6 +27,7 @@ export function normalizeBaseUrl(raw: string): string {
 
 export class BackendController {
   readonly local: LocalBackend
+  readonly web: WebEntry
   settings: DesktopSettings
   private remoteBaseUrl: string | null = null
   private remoteReady = false
@@ -34,6 +36,7 @@ export class BackendController {
   constructor(settings: DesktopSettings) {
     this.settings = settings
     this.local = new LocalBackend(() => this.settings)
+    this.web = new WebEntry((line) => this.local.log(line))
     if (settings.mode === 'remote') {
       this.remoteBaseUrl = normalizeBaseUrl(settings.remote.baseUrl) || null
     }

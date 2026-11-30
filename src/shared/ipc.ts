@@ -105,6 +105,13 @@ export interface ToolExecutionResult {
   error?: string
 }
 
+/** 浏览器入口（局域网访问 datus web）的状态。 */
+export interface WebEntryStatus {
+  running: boolean
+  port: number | null
+  url: string | null
+}
+
 export interface DesktopApi {
   getState(): Promise<BootstrapSnapshot>
   saveConnection(input: SaveConnectionInput): Promise<BootstrapSnapshot>
@@ -120,6 +127,9 @@ export interface DesktopApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   onStatus(listener: (status: SidecarStatus) => void): () => void
   readLogs(): Promise<string>
+  getWebEntryStatus(): Promise<WebEntryStatus>
+  startWebEntry(): Promise<WebEntryStatus>
+  stopWebEntry(): Promise<WebEntryStatus>
 }
 
 export const IPC = {
@@ -136,7 +146,10 @@ export const IPC = {
   installUpdate: 'datus:install-update',
   updateStatusEvent: 'datus:update-status',
   statusEvent: 'datus:status',
-  readLogs: 'datus:read-logs'
+  readLogs: 'datus:read-logs',
+  webEntryStatus: 'datus:web-entry-status',
+  startWebEntry: 'datus:start-web-entry',
+  stopWebEntry: 'datus:stop-web-entry'
 } as const
 
 declare global {

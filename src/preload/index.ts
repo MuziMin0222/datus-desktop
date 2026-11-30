@@ -7,7 +7,8 @@ import {
   type SaveConnectionInput,
   type SidecarStatus,
   type TestRemoteInput,
-  type UpdateStatus
+  type UpdateStatus,
+  type WebEntryStatus
 } from '@shared/ipc'
 
 const api: DesktopApi = {
@@ -33,7 +34,10 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC.statusEvent, handler)
     return () => ipcRenderer.removeListener(IPC.statusEvent, handler)
   },
-  readLogs: () => ipcRenderer.invoke(IPC.readLogs) as Promise<string>
+  readLogs: () => ipcRenderer.invoke(IPC.readLogs) as Promise<string>,
+  getWebEntryStatus: () => ipcRenderer.invoke(IPC.webEntryStatus) as Promise<WebEntryStatus>,
+  startWebEntry: () => ipcRenderer.invoke(IPC.startWebEntry) as Promise<WebEntryStatus>,
+  stopWebEntry: () => ipcRenderer.invoke(IPC.stopWebEntry) as Promise<WebEntryStatus>
 }
 
 contextBridge.exposeInMainWorld('datus', api)

@@ -69,6 +69,7 @@ export class LocalBackend {
   private stopping = false
   private restartAttempts = 0
   private token = ''
+  private python: string | null = null
   baseUrl: string | null = null
 
   constructor(private readonly settings: () => DesktopSettings) {}
@@ -76,6 +77,11 @@ export class LocalBackend {
   onStatus(listener: StatusListener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** 浏览器入口要用同一个解释器跑 datus.cli.main；运行时还没装好时返回 null。 */
+  getPythonPath(): string | null {
+    return this.python
   }
 
   getStatus(): SidecarStatus {
@@ -95,7 +101,7 @@ export class LocalBackend {
     for (const listener of this.listeners) listener(status)
   }
 
-  private log(line: string): void {
+  log(line: string): void {
     const entry = `${new Date().toISOString()} ${line}`
     this.recentLog.push(entry)
     if (this.recentLog.length > 800) this.recentLog.splice(0, this.recentLog.length - 800)
@@ -120,6 +126,7 @@ export class LocalBackend {
       const workspace = resolveWorkspace(settings)
       if (!existsSync(workspace)) mkdirSync(workspace, { recursive: true })
       const python = isDev ? this.resolveDevPython() : await this.ensureRuntime(settings)
+      this.python = python
       // srt 命令与 skill 的落地不阻塞启动：失败了用户仍能用桌面端聊天
       if (!isDev) await this.installIntegrations(python)
       const port = await findFreePort()
