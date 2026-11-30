@@ -18,6 +18,8 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,json,yml}\"",
     "fetch:uv": "node scripts/fetch-uv.mjs",
     "fetch:plugins": "node scripts/fetch-plugins.mjs",
+    "build:payload": "bash server/build-payload.sh --target $(node -p \"process.platform === 'darwin' ? 'darwin-' + process.arch : 'win32-x64'\")",
+    "build:payload:win": "bash server/build-payload.sh --target win32-x64",
     "vendor:artifact": "node scripts/vendor-artifact-render.mjs",
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "dist:win": "npm run build && electron-builder --win --publish never",

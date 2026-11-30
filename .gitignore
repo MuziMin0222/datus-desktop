@@ -3,6 +3,8 @@ out/
 dist/
 release/
 resources/uv/
+resources/payload/
+resources/webchat/
 resources/artifact-render/
 *.log
 .DS_Store
