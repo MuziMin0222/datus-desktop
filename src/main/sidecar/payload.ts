@@ -10,6 +10,7 @@ export interface AgentPinOffline {
 export interface AgentPinLike {
   datusAgentVersion?: string
   offline?: AgentPinOffline
+  plugins?: Array<{ name: string; wheel: string; version?: string }>
 }
 
 /** build 脚本用的 triple 命名（darwin-arm64 / darwin-x64 / win32-x64）。 */
@@ -40,11 +41,16 @@ export function missingPayloadMessage(dir: string): string {
 /**
  * 要不要重建运行时。
  *
- * 只在版本号上比对不够：同一个版本号的 payload 可能换了内容（依赖升级、换了源），
- * 所以把 offline 这段配置也一起比。
+ * 三件事都得比：后端版本、插件 wheel 路径（插件升级要重建）、以及 payload 本身的内容指纹
+ * （版本号不变但依赖闭包换了，也得重装——`offline` 字段是常量模板，比它没有意义）。
  */
-export function needsReinstall(marker: AgentPinLike | undefined, pin: AgentPinLike): boolean {
+export function needsReinstall(
+  marker: (AgentPinLike & { payloadRevision?: string }) | undefined,
+  pin: AgentPinLike,
+  payloadRevision: string
+): boolean {
   if (!marker) return true
   if (marker.datusAgentVersion !== pin.datusAgentVersion) return true
-  return JSON.stringify(marker.offline ?? {}) !== JSON.stringify(pin.offline ?? {})
+  if (marker.payloadRevision !== payloadRevision) return true
+  return JSON.stringify(marker.plugins ?? []) !== JSON.stringify(pin.plugins ?? [])
 }

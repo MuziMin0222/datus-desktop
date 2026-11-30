@@ -90,8 +90,17 @@ if [ -z "${agent_wheel}" ]; then
   done
 fi
 if [ -z "${agent_wheel}" ]; then
-  agent_url="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('datusAgentWheel',''))" "$ROOT/resources/agent-pin.json" 2>/dev/null || true)"
-  [ -n "$agent_url" ] || { echo "找不到 datus-agent wheel，也没有 pin 里的 datusAgentWheel" >&2; exit 1; }
+  agent_url="${SRT_AGENT_WHEEL_URL:-}"
+  if [ -z "${agent_url}" ]; then
+    agent_url="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('datusAgentWheel',''))" "$ROOT/resources/agent-pin.json" 2>/dev/null || true)"
+  fi
+  [ -n "${agent_url}" ] || {
+    echo "找不到 datus-agent wheel。三种给法任选一种：" >&2
+    echo "  1) SRT_AGENT_WHEEL=/path/to/datus_agent-0.4.9-py3-none-any.whl" >&2
+    echo "  2) 放到 resources/wheels/datus_agent-*.whl" >&2
+    echo "  3) gh release download v0.4.9 --repo MuziMin0222/datus-agent --dir resources/wheels --pattern 'datus_agent-*.whl'" >&2
+    exit 1
+  }
   echo "下载 $(basename "$agent_url")"
   curl -sL --fail --max-time 900 -o "$WHEELS/$(basename "$agent_url")" "$agent_url"
   agent_wheel="$WHEELS/$(basename "$agent_url")"

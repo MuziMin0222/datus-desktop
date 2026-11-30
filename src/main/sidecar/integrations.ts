@@ -59,11 +59,18 @@ export async function installSkills(python: string, home: string, log: Logger): 
 /** 把 binDir 加进用户的 PATH：mac 写 ~/.zprofile，Windows 写用户级环境变量。 */
 export async function ensurePath(binDir: string, log: Logger): Promise<void> {
   if (process.platform === 'win32') {
-    const current = await runCapture('powershell', [
-      '-NoProfile',
-      '-Command',
-      "[Environment]::GetEnvironmentVariable('Path','User')"
-    ]).catch(() => '')
+    // 读不到就别写：把「读失败」当成空 PATH 写回去，会把用户原有的 PATH 整段抹掉。
+    let current: string
+    try {
+      current = await runCapture('powershell', [
+        '-NoProfile',
+        '-Command',
+        "[Environment]::GetEnvironmentVariable('Path','User')"
+      ])
+    } catch (error) {
+      log(`读不到用户 PATH（${String(error)}），这次不改 PATH；需要手动把 ${binDir} 加进去`)
+      return
+    }
     const merged = mergeUserPath(current, binDir, 'win32')
     if (merged === current.trim()) {
       log('用户 PATH 里已经有 srt 目录')

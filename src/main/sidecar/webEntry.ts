@@ -98,7 +98,13 @@ export class WebEntry {
       this.child = null
       this.webUrl = null
     })
-    await this.waitReady(port)
+    // 起不来就自己收尸：留着半死的子进程会让下次点 Start 直接返回 running:true 却没有地址。
+    try {
+      await this.waitReady(port)
+    } catch (error) {
+      await this.stop()
+      throw error
+    }
     this.webUrl = lanUrlFor(port, localInterfaces())
     this.log(`browser entry ready: ${this.webUrl}`)
     return this.status()

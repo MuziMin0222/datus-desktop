@@ -153,6 +153,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
-  void controller.local.stop()
+let quitting = false
+app.on('before-quit', (event) => {
+  if (quitting) return
+  // 浏览器入口是监听 0.0.0.0 的独立进程：不在这里停掉，退出应用后它会一直活着。
+  event.preventDefault()
+  quitting = true
+  void Promise.all([controller.local.stop(), controller.web.stop()]).finally(() => app.quit())
 })

@@ -119,11 +119,17 @@ export function devPythonPath(): string | undefined {
   return existsSync(candidate) ? candidate : undefined
 }
 
+/** 本机有没有可用的离线运行时。
+ *
+ * 判据是「payload 目录真的在」，而不是「平台在列表里」：Linux 与 Intel mac 的安装包
+ * 目前不带 payload，硬说支持会让用户首启看到「payload 缺失，请重装」这种无解提示。 */
+export function localPayloadPresent(): boolean {
+  return existsSync(payloadDirFor(resourcesRoot(), payloadTriple()))
+}
+
 export function localModeSupported(): boolean {
   if (isDev) return Boolean(devPythonPath())
-  // Windows 的路径分支（Scripts/python.exe、uv.exe、win32-x64）都在，只是之前没实测过；
-  // 从 v0.4.11 起放开，CI 会在真实 Windows runner 上构建。
-  return process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
+  return localPayloadPresent()
 }
 
 export function resolveWorkspace(settings: DesktopSettings): string {

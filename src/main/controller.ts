@@ -45,13 +45,15 @@ export class BackendController {
   async apply(settings: DesktopSettings): Promise<SidecarStatus> {
     this.settings = settings
     if (settings.mode === 'local') {
+      // 后端要重建，浏览器入口跟着停：它跑的是旧的 python 与旧配置。
+      await this.web.stop()
       this.remoteBaseUrl = null
       this.remoteReady = false
       this.remoteVersion = undefined
       return this.local.start()
     }
     await this.local.stop()
-    this.remoteBaseUrl = normalizeBaseUrl(settings.remote.baseUrl) || null
+    await this.web.stop()
     const result = this.remoteBaseUrl ? await this.verifyRemote(this.remoteBaseUrl) : { ok: false }
     this.remoteReady = result.ok
     this.remoteVersion = result.version

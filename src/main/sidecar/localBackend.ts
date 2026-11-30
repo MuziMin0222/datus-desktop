@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   createWriteStream,
   existsSync,
@@ -112,7 +112,7 @@ export class LocalBackend {
     if (!localModeSupported()) {
       this.setStatus({
         state: 'failed',
-        error: 'Local backend is not supported on this platform. Configure a remote server instead.'
+        error: `这个平台的安装包里没有离线运行时（${payloadTriple()}）。请到设置里改用远程服务器模式，或换 Apple 芯片 / Windows 的安装包。`
       })
       return this.status
     }
@@ -209,11 +209,12 @@ export class LocalBackend {
   private async ensureRuntime(settings: DesktopSettings): Promise<string> {
     const p = paths()
     const pin = this.readPin()
+    const revision = payloadRevision()
     if (existsSync(p.markerFile) && existsSync(p.pythonPath)) {
       try {
         const marker = JSON.parse(readFileSync(p.markerFile, 'utf-8')) as AgentPin
         const installed = await runCapture(p.pythonPath, ['-c', 'import datus; print(datus.__version__)'])
-        if (!needsReinstall(marker, pin) && installed === pin.datusAgentVersion) {
+        if (!needsReinstall(marker, pin, revision) && installed === pin.datusAgentVersion) {
           this.log(`runtime up to date: datus-agent ${installed}`)
           return p.pythonPath
         }
@@ -231,6 +232,7 @@ export class LocalBackend {
     const wheels = join(payload, 'wheels')
     const lock = join(payload, 'requirements.lock')
     if (!existsSync(lock)) throw new Error(`离线 payload 不完整：缺 ${lock}，请重新安装 Datus Desktop`)
+    if (!existsSync(wheels)) throw new Error(`离线 payload 不完整：缺 ${wheels}，请重新安装 Datus Desktop`)
 
     const uvEnv = {
       UV_CACHE_DIR: p.uvCache
@@ -275,7 +277,8 @@ export class LocalBackend {
       })
     }
 
-    writeFileSync(p.markerFile, JSON.stringify(pin, null, 2))
+    // marker 最后写：半截的 venv 没有 marker，下次启动会整段重装
+    writeFileSync(p.markerFile, JSON.stringify({ ...pin, payloadRevision: revision }, null, 2))
     this.log(`runtime installed from bundled payload: datus-agent ${pin.datusAgentVersion}`)
     return p.pythonPath
   }
@@ -416,6 +419,13 @@ export class LocalBackend {
     }
     throw new Error(`datus-api did not become healthy within ${HEALTH_TIMEOUT_MS / 1000}s`)
   }
+}
+
+/** payload 的内容指纹：锁文件哈希。依赖闭包变了就重建运行时。 */
+function payloadRevision(): string {
+  const lock = join(payloadDir(), 'requirements.lock')
+  if (!existsSync(lock)) return 'missing'
+  return createHash('sha256').update(readFileSync(lock)).digest('hex').slice(0, 16)
 }
 
 export function findFreePort(): Promise<number> {
