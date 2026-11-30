@@ -195,4 +195,13 @@ if [ "$VERIFY" = "1" ] || [ "$HOST_TRIPLE" = "$TARGET" ]; then
   verify_payload
 fi
 
+# 只留本次目标的 payload：不然 mac 包里会白塞 456M 的 Windows 运行时
+if [ "${SRT_KEEP_PAYLOADS:-0}" != "1" ]; then
+  for dir in "$ROOT/resources/payload"/*; do
+    [ -d "$dir" ] || continue
+    [ "$(basename "$dir")" = "$TARGET" ] && continue
+    rm -rf "$dir"
+    log "清掉其它平台的 payload：$(basename "$dir")（要保留请设 SRT_KEEP_PAYLOADS=1）"
+  done
+fi
 log "完成：resources/payload/${TARGET}（$(du -sh "$PAYLOAD" | cut -f1)）+ resources/webchat"
