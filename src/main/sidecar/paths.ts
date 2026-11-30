@@ -3,6 +3,13 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import type { DesktopSettings } from '@shared/ipc'
+import {
+  bundledPythonFor,
+  missingPayloadMessage,
+  payloadDirFor,
+  payloadTriple as payloadTripleOf,
+  shimBinFor
+} from './payload'
 
 export const isDev = !app.isPackaged || process.env.DATUS_DESKTOP_DEV === '1'
 
@@ -52,9 +59,41 @@ export function ensureDirs(): void {
   }
 }
 
+export function resourcesRoot(): string {
+  return isDev ? join(app.getAppPath(), 'resources') : join(process.resourcesPath, 'resources')
+}
+
 export function resourcePath(...parts: string[]): string {
-  const base = isDev ? join(app.getAppPath(), 'resources') : join(process.resourcesPath, 'resources')
-  return join(base, ...parts)
+  return join(resourcesRoot(), ...parts)
+}
+
+/** 安装包内置的离线 payload 的 triple 目录名（darwin-arm64 / win32-x64 …）。 */
+export function payloadTriple(): string {
+  return payloadTripleOf(process.platform, process.arch)
+}
+
+/** payload 目录；缺失说明安装包是坏的，直接说清楚怎么修。 */
+export function payloadDir(): string {
+  const dir = payloadDirFor(resourcesRoot(), payloadTriple())
+  if (!existsSync(dir)) throw new Error(missingPayloadMessage(dir))
+  return dir
+}
+
+/** 安装包自带的 Python（不再 uv python install 联网下载）。 */
+export function bundledPythonPath(): string {
+  const python = bundledPythonFor(resourcesRoot(), payloadTriple())
+  if (!existsSync(python)) throw new Error(missingPayloadMessage(join(python, '..', '..')))
+  return python
+}
+
+/** 浏览器入口的前端静态资源。 */
+export function webchatDir(): string {
+  return resourcePath('webchat')
+}
+
+/** srt 命令放这里：用户数据目录，可写、无需管理员。 */
+export function shimBinDir(): string {
+  return shimBinFor(dataRoot())
 }
 
 function platformTriple(): string {

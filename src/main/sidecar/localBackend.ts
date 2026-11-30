@@ -17,7 +17,19 @@ import type { DesktopSettings, SidecarStatus } from '@shared/ipc'
 import { run, runCapture } from './exec'
 import { prependPathDir } from './pathEnv'
 import { sanitizeProxyEnv } from './proxyEnv'
-import { devPythonPath, ensureDirs, isDev, localModeSupported, paths, resolveWorkspace, resourcePath } from './paths'
+import { needsReinstall, type AgentPinOffline } from './payload'
+import {
+  bundledPythonPath,
+  devPythonPath,
+  ensureDirs,
+  isDev,
+  localModeSupported,
+  paths,
+  payloadDir,
+  payloadTriple,
+  resolveWorkspace,
+  resourcePath
+} from './paths'
 
 interface PluginPin {
   name: string
@@ -28,9 +40,15 @@ interface PluginPin {
 interface AgentPin {
   datusAgentVersion: string
   pythonVersion: string
-  datusAgentWheel?: string
+  /** 离线 payload 的相对路径（里面的 <triple> 在运行时替换成本机 triple） */
+  offline?: AgentPinOffline
   /** 随包附带的第三方插件（目前只有 srt），装进 venv 后按 entry point 自动被发现 */
   plugins?: PluginPin[]
+}
+
+/** pin 里的相对路径带 <triple> 占位，运行时替换。 */
+function resolvePinPath(rel: string): string {
+  return resourcePath(...rel.replace(/<triple>/g, payloadTriple()).split('/'))
 }
 
 type StatusListener = (status: SidecarStatus) => void
@@ -170,12 +188,7 @@ export class LocalBackend {
       try {
         const marker = JSON.parse(readFileSync(p.markerFile, 'utf-8')) as AgentPin
         const installed = await runCapture(p.pythonPath, ['-c', 'import datus; print(datus.__version__)'])
-        if (
-          marker.datusAgentVersion === pin.datusAgentVersion &&
-          (marker.datusAgentWheel ?? '') === (pin.datusAgentWheel ?? '') &&
-          JSON.stringify(marker.plugins ?? []) === JSON.stringify(pin.plugins ?? []) &&
-          installed === pin.datusAgentVersion
-        ) {
+        if (!needsReinstall(marker, pin) && installed === pin.datusAgentVersion) {
           this.log(`runtime up to date: datus-agent ${installed}`)
           return p.pythonPath
         }
@@ -185,57 +198,60 @@ export class LocalBackend {
     }
 
     if (!existsSync(p.uvPath)) {
-      throw new Error(`uv binary not found at ${p.uvPath}. Run \`npm run fetch:uv\` before building the app.`)
+      throw new Error(`uv binary not found at ${p.uvPath}. Run npm run fetch:uv before building the app.`)
     }
+
+    // 全程离线：Python 用安装包自带的，wheel 用安装包自带的闭包。
+    const payload = payloadDir()
+    const wheels = join(payload, 'wheels')
+    const lock = join(payload, 'requirements.lock')
+    if (!existsSync(lock)) throw new Error(`离线 payload 不完整：缺 ${lock}，请重新安装 Datus Desktop`)
 
     const uvEnv = {
-      UV_CACHE_DIR: p.uvCache,
-      UV_PYTHON_INSTALL_DIR: join(p.runtimeDir, 'python')
+      UV_CACHE_DIR: p.uvCache
     }
-    const extraIndex = process.env.DATUS_PIP_INDEX
-    // The companion wheel carries the desktop-facing backend changes
-    // (/health/live, token auth, config pinning, source=desktop) that the
-    // upstream PyPI release of the same version does not have.
-    const agentSpec = pin.datusAgentWheel?.trim() || `datus-agent==${pin.datusAgentVersion}`
-    const pipArgs = ['pip', 'install', '--python', p.pythonPath, agentSpec]
-    if (extraIndex) pipArgs.push('--index-url', extraIndex)
-
-    this.setStatus({ state: 'installing-python', message: `Installing Python ${pin.pythonVersion}` })
-    await run(p.uvPath, ['python', 'install', pin.pythonVersion], {
-      env: uvEnv,
-      onLine: (line) => this.log(`[uv] ${line}`)
-    })
 
     this.setStatus({ state: 'creating-venv', message: 'Creating application virtualenv' })
     if (existsSync(p.venvDir)) rmSync(p.venvDir, { recursive: true, force: true })
-    await run(p.uvPath, ['venv', '--python', pin.pythonVersion, p.venvDir], {
+    await run(p.uvPath, ['venv', '--python', bundledPythonPath(), p.venvDir], {
       env: uvEnv,
       onLine: (line) => this.log(`[uv] ${line}`)
     })
 
-    this.setStatus({
-      state: 'installing-agent',
-      message: `Installing datus-agent ${pin.datusAgentVersion}` + (pin.datusAgentWheel ? ' (desktop build)' : '')
-    })
-    await run(p.uvPath, pipArgs, {
-      env: uvEnv,
-      onLine: (line) => this.log(`[uv] ${line}`)
-    })
+    this.setStatus({ state: 'installing-agent', message: `Installing datus-agent ${pin.datusAgentVersion}` })
+    // --no-deps 是必须的：锁就是完整闭包，带依赖解析会因 datus-agent 钉的旧 pyperclip
+    // 与锁里的新版本互斥而失败。
+    await run(
+      p.uvPath,
+      [
+        'pip',
+        'install',
+        '--python',
+        p.pythonPath,
+        '--no-index',
+        '--no-deps',
+        '--find-links',
+        wheels,
+        '-r',
+        lock
+      ],
+      { env: uvEnv, onLine: (line) => this.log(`[uv] ${line}`) }
+    )
 
     for (const plugin of pin.plugins ?? []) {
-      const wheel = resourcePath(...plugin.wheel.split('/'))
+      const wheel = resolvePinPath(plugin.wheel)
       if (!existsSync(wheel)) {
-        throw new Error(`plugin wheel not found at ${wheel}. Run \`npm run fetch:plugins\` before building the app.`)
+        throw new Error(`plugin wheel not found at ${wheel}. Run npm run build:payload before building the app.`)
       }
       this.setStatus({ state: 'installing-agent', message: `Installing plugin ${plugin.name}` })
-      await run(p.uvPath, ['pip', 'install', '--python', p.pythonPath, wheel], {
+      await run(p.uvPath, ['pip', 'install', '--python', p.pythonPath, '--no-index', '--no-deps', wheel], {
         env: uvEnv,
         onLine: (line) => this.log(`[uv] ${line}`)
       })
     }
 
     writeFileSync(p.markerFile, JSON.stringify(pin, null, 2))
-    this.log(`runtime installed: datus-agent ${pin.datusAgentVersion}`)
+    this.log(`runtime installed from bundled payload: datus-agent ${pin.datusAgentVersion}`)
     return p.pythonPath
   }
 
